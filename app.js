@@ -55,12 +55,29 @@ function headers(extra = {}) {
   return h;
 }
 
-// Shows method + full URL (+ JSON body) of the latest request. Never shows the key.
+// Shows the most recent REST requests (newest first): method + full URL,
+// JSON body and response status. Never shows the key. A history is kept
+// because every POST/PATCH/DELETE is followed by a GET that reloads the list.
+const requestLog = [];
+const REQUEST_LOG_SIZE = 5;
+
 function showLastRequest(method, url, body, statusCode) {
-  let text = `${method} ${url}`;
-  if (body) text += `\nBody: ${JSON.stringify(body)}`;
-  if (statusCode !== undefined) text += `\nResponse status: ${statusCode}`;
-  lastRequest.textContent = text;
+  // Called twice per request: before fetch (no status) and after (with status).
+  if (statusCode === undefined) {
+    requestLog.unshift({ method, url, body });
+    if (requestLog.length > REQUEST_LOG_SIZE) requestLog.pop();
+  } else {
+    const entry = requestLog.find((e) => e.method === method && e.url === url && e.status === undefined);
+    if (entry) entry.status = statusCode;
+  }
+  lastRequest.textContent = requestLog
+    .map((e) => {
+      let text = `${e.method} ${e.url}`;
+      if (e.body) text += `\nBody: ${JSON.stringify(e.body)}`;
+      text += `\nResponse status: ${e.status ?? '...'}`;
+      return text;
+    })
+    .join('\n\n');
 }
 
 // Generic REST call. "path" contains the table name and the query string,
