@@ -25,7 +25,7 @@ The code started as a copy of my Practical Assignment 1 repository ([vistula-tas
 - Change a task's category directly in the list (sends a `PATCH` request)
 - Show the category name next to every task (`No category` if it has none)
 - Filter by category and by completion status. The filtering happens on the server through query parameters, e.g. "incomplete University tasks"
-- A "Last REST request" box shows the method and full URL of the latest API call. The key is never shown.
+- A "Last REST requests" box shows the method, full URL, body and response status of the last 5 API calls (newest first). The key is never shown.
 - Error messages are shown in `#status-message`
 - Link to the statistics page (added by my partner through a Pull Request)
 
