@@ -3,17 +3,35 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Task Manager</title>
+  <title>Task Manager Extended</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <main class="container">
     <header>
-      <h1>Task Manager</h1>
+      <h1>Task Manager Extended</h1>
       <p>Student ID: <span id="student-id">74169</span></p>
-      <a id="contribution-link" href="contribution.html">Team Contribution page</a>
+      <nav class="header-links">
+        <a id="statistics-link" href="statistics.html">Statistics</a>
+        <a id="contribution-link" href="contribution.html">Team Contribution page</a>
+        <a id="info-link" href="info.json">info.json</a>
+      </nav>
     </header>
 
+    <p id="status-message" role="status" aria-live="polite"></p>
+
+    <!-- Categories: GET /categories?select=* and POST /categories -->
+    <section class="card">
+      <h2>Categories</h2>
+      <ul id="category-list"></ul>
+      <form id="category-form" class="inline-form">
+        <label for="category-name" class="visually-hidden">New category name</label>
+        <input type="text" id="category-name" name="name" required placeholder="New category, e.g. Sport">
+        <button type="submit" id="category-submit">Add category</button>
+      </form>
+    </section>
+
+    <!-- Task form: POST /tasks (add) or PATCH /tasks?id=eq.X (edit) -->
     <section class="card">
       <h2 id="form-heading">Add a task</h2>
       <form id="task-form">
@@ -23,6 +41,11 @@
         <label for="task-description">Description</label>
         <textarea id="task-description" name="description" rows="3" placeholder="Optional details"></textarea>
 
+        <label for="task-category">Category</label>
+        <select id="task-category" name="category" required>
+          <option value="">-- choose a category --</option>
+        </select>
+
         <div class="form-actions">
           <button type="submit" id="task-submit">Add task</button>
           <button type="button" id="task-cancel" hidden>Cancel edit</button>
@@ -30,11 +53,35 @@
       </form>
     </section>
 
-    <p id="status-message" role="status" aria-live="polite"></p>
-
     <section class="card">
       <h2>Tasks</h2>
+
+      <!-- Filters are sent to Supabase as query parameters (server-side filtering) -->
+      <div id="filter-bar" class="filter-bar">
+        <div>
+          <label for="filter-category">Category</label>
+          <select id="filter-category">
+            <option value="">All categories</option>
+          </select>
+        </div>
+        <div>
+          <label for="filter-status">Status</label>
+          <select id="filter-status">
+            <option value="">All</option>
+            <option value="false">Incomplete</option>
+            <option value="true">Completed</option>
+          </select>
+        </div>
+        <button type="button" id="filter-reset">Reset filters</button>
+      </div>
+
       <div id="task-list"></div>
+    </section>
+
+    <!-- Shows the most recent REST API call (for demonstration). The API key is never shown. -->
+    <section class="card">
+      <h2>Last REST request</h2>
+      <pre id="last-request">No request yet.</pre>
     </section>
   </main>
 

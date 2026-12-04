@@ -1,17 +1,33 @@
-// Task Manager – talks directly to the Supabase auto-generated REST API (PostgREST).
-// Configuration (URL, publishable key, table name) is loaded from config.json.
+// Task Manager Extended – talks directly to the Supabase auto-generated REST API (PostgREST).
+// Two related tables: categories (1) ----< (many) tasks, linked by tasks.category_id.
+// Configuration (project URL + publishable key) is loaded from config.json.
 
 let config = null;
-let editingId = null; // id of the task currently being edited, or null when adding
+let editingId = null;   // id of the task currently being edited, or null when adding
+let categories = [];    // categories loaded from the database (used to fill the <select>s)
 
+// Category form
+const categoryForm = document.getElementById('category-form');
+const categoryNameInput = document.getElementById('category-name');
+const categorySubmit = document.getElementById('category-submit');
+const categoryList = document.getElementById('category-list');
+
+// Task form
 const form = document.getElementById('task-form');
 const titleInput = document.getElementById('task-title');
 const descriptionInput = document.getElementById('task-description');
+const taskCategorySelect = document.getElementById('task-category');
 const submitButton = document.getElementById('task-submit');
 const cancelButton = document.getElementById('task-cancel');
 const formHeading = document.getElementById('form-heading');
+
+// Filters, list, messages
+const filterCategory = document.getElementById('filter-category');
+const filterStatus = document.getElementById('filter-status');
+const filterReset = document.getElementById('filter-reset');
 const taskList = document.getElementById('task-list');
 const statusMessage = document.getElementById('status-message');
+const lastRequest = document.getElementById('last-request');
 
 // ---------- helpers ----------
 
@@ -20,8 +36,9 @@ function showStatus(message, isError = false) {
   statusMessage.className = isError ? 'error' : 'success';
 }
 
-function apiUrl(query = '') {
-  return `${config.supabaseUrl.replace(/\/$/, '')}/rest/v1/${config.tableName}${query}`;
+// Base URL of the REST API, e.g. https://abcd.supabase.co/rest/v1/
+function apiUrl(path) {
+  return `${config.supabaseUrl.replace(/\/$/, '')}/rest/v1/${path}`;
 }
 
 function headers(extra = {}) {
@@ -30,7 +47,7 @@ function headers(extra = {}) {
     'Content-Type': 'application/json',
     ...extra,
   };
-  // Legacy anon keys are JWTs and are also sent as a Bearer token.
+  // Legacy anon keys are JWTs (start with "eyJ") and are also sent as a Bearer token.
   // New sb_publishable_ keys only need the apikey header.
   if (config.supabasePublishableKey.startsWith('eyJ')) {
     h.Authorization = `Bearer ${config.supabasePublishableKey}`;
@@ -38,12 +55,25 @@ function headers(extra = {}) {
   return h;
 }
 
-async function request(method, query, body, extraHeaders = {}) {
-  const response = await fetch(apiUrl(query), {
+// Shows method + full URL (+ JSON body) of the latest request. Never shows the key.
+function showLastRequest(method, url, body, statusCode) {
+  let text = `${method} ${url}`;
+  if (body) text += `\nBody: ${JSON.stringify(body)}`;
+  if (statusCode !== undefined) text += `\nResponse status: ${statusCode}`;
+  lastRequest.textContent = text;
+}
+
+// Generic REST call. "path" contains the table name and the query string,
+// e.g. request('GET', 'categories?select=*').
+async function request(method, path, body, extraHeaders = {}) {
+  const url = apiUrl(path);
+  showLastRequest(method, url, body);
+  const response = await fetch(url, {
     method,
     headers: headers(extraHeaders),
     body: body ? JSON.stringify(body) : undefined,
   });
+  showLastRequest(method, url, body, response.status);
   if (!response.ok) {
     let details = '';
     try {
@@ -58,41 +88,121 @@ async function request(method, query, body, extraHeaders = {}) {
   return text ? JSON.parse(text) : null;
 }
 
-// ---------- REST operations ----------
+// ---------- REST operations: categories ----------
 
-// GET /tasks?select=*
-const getAllTasks = () => request('GET', '?select=*&order=id.asc');
+// GET /categories?select=*&order=name.asc
+const getCategories = () => request('GET', 'categories?select=*&order=name.asc');
 
-// GET /tasks?id=eq.1&select=*
+// POST /categories   body: { "name": "Sport" }
+const createCategory = (name) =>
+  request('POST', 'categories', { name }, { Prefer: 'return=representation' });
+
+// ---------- REST operations: tasks ----------
+
+// GET /tasks?select=*,categories(name)&order=id.asc
+//   + optional &category_id=eq.1        (filter by category)
+//   + optional &completed=eq.false      (filter by status)
+// "categories(name)" asks Supabase to join the related category through the
+// foreign key, so every task comes back as { ..., categories: { name: "Work" } }.
+function getTasks(filters = {}) {
+  let path = 'tasks?select=*,categories(name)&order=id.asc';
+  if (filters.categoryId) {
+    path += `&category_id=eq.${encodeURIComponent(filters.categoryId)}`;
+  }
+  if (filters.completed === 'true' || filters.completed === 'false') {
+    path += `&completed=eq.${filters.completed}`;
+  }
+  return request('GET', path);
+}
+
+// GET /tasks?id=eq.1&select=*,categories(name)
 async function getTaskById(id) {
-  const rows = await request('GET', `?id=eq.${id}&select=*`);
+  const rows = await request('GET', `tasks?id=eq.${id}&select=*,categories(name)`);
   if (!rows || rows.length === 0) throw new Error(`Task ${id} not found`);
   return rows[0];
 }
 
-// POST /tasks
+// POST /tasks   body: { "title": "...", "description": "...", "completed": false, "category_id": 1 }
 const createTask = (task) =>
-  request('POST', '', task, { Prefer: 'return=representation' });
+  request('POST', 'tasks', task, { Prefer: 'return=representation' });
 
-// PUT /tasks?id=eq.1  (complete record)
-const saveTask = (task) =>
-  request('PUT', `?id=eq.${task.id}`, task, { Prefer: 'return=representation' });
-
-// PATCH /tasks?id=eq.1  (partial update)
-const patchTask = (id, fields) =>
-  request('PATCH', `?id=eq.${id}`, fields, { Prefer: 'return=representation' });
+// PATCH /tasks?id=eq.1   body: only the fields to change, e.g. { "category_id": 2 }
+// Used for editing (title, description, category), toggling completion
+// and changing the category directly from the list.
+const updateTask = (id, fields) =>
+  request('PATCH', `tasks?id=eq.${id}`, fields, { Prefer: 'return=representation' });
 
 // DELETE /tasks?id=eq.1
-const deleteTask = (id) => request('DELETE', `?id=eq.${id}`);
+const deleteTask = (id) => request('DELETE', `tasks?id=eq.${id}`);
 
 // ---------- rendering ----------
 
+// Creates an <option> element (textContent, never innerHTML, for user data).
+function makeOption(value, text) {
+  const option = document.createElement('option');
+  option.value = value;
+  option.textContent = text;
+  return option;
+}
+
+// Fills a <select> with one option per category, keeping the first
+// "placeholder" option and the currently selected value.
+function fillCategorySelect(select, firstOptionText) {
+  const previous = select.value;
+  select.replaceChildren(makeOption('', firstOptionText));
+  for (const category of categories) {
+    select.appendChild(makeOption(String(category.id), category.name));
+  }
+  // Restore the previous choice if that category still exists.
+  if (categories.some((c) => String(c.id) === previous)) select.value = previous;
+}
+
+function renderCategories() {
+  categoryList.replaceChildren();
+  if (categories.length === 0) {
+    const empty = document.createElement('li');
+    empty.className = 'empty';
+    empty.textContent = 'No categories yet. Add one below.';
+    categoryList.appendChild(empty);
+  }
+  for (const category of categories) {
+    const li = document.createElement('li');
+    li.className = 'category-item';
+    const name = document.createElement('span');
+    name.textContent = category.name;
+    const id = document.createElement('small');
+    id.className = 'category-id';
+    id.textContent = `id ${category.id}`;
+    li.append(name, id);
+    categoryList.appendChild(li);
+  }
+  fillCategorySelect(taskCategorySelect, '-- choose a category --');
+  fillCategorySelect(filterCategory, 'All categories');
+}
+
+// Inline <select> on each task: changing it sends PATCH { category_id }.
+function buildInlineCategorySelect(task) {
+  const select = document.createElement('select');
+  select.className = 'task-category-select';
+  select.setAttribute('aria-label', `Category of task ${task.id}`);
+  if (task.category_id === null) {
+    select.appendChild(makeOption('', 'No category'));
+  }
+  for (const category of categories) {
+    select.appendChild(makeOption(String(category.id), category.name));
+  }
+  select.value = task.category_id === null ? '' : String(task.category_id);
+  select.addEventListener('change', () => onChangeCategory(task, select.value));
+  return select;
+}
+
 function renderTasks(tasks) {
-  taskList.innerHTML = '';
+  taskList.replaceChildren();
   if (tasks.length === 0) {
     const empty = document.createElement('p');
     empty.className = 'empty';
-    empty.textContent = 'No tasks yet. Add one above!';
+    const filtered = filterCategory.value !== '' || filterStatus.value !== '';
+    empty.textContent = filtered ? 'No tasks match the selected filters.' : 'No tasks yet. Add one above!';
     taskList.appendChild(empty);
     return;
   }
@@ -110,9 +220,20 @@ function renderTasks(tasks) {
     description.className = 'task-description';
     description.textContent = task.description || '';
 
+    const meta = document.createElement('div');
+    meta.className = 'task-meta';
+
+    // Category name comes from the embedded relation: task.categories.name
+    const badge = document.createElement('span');
+    const categoryName = task.categories?.name;
+    badge.className = 'category-badge' + (categoryName ? '' : ' no-category');
+    badge.textContent = categoryName || 'No category';
+
     const status = document.createElement('span');
     status.className = 'task-status';
     status.textContent = task.completed ? 'Completed' : 'Not completed';
+
+    meta.append(badge, status);
 
     const actions = document.createElement('div');
     actions.className = 'task-actions';
@@ -135,22 +256,58 @@ function renderTasks(tasks) {
     deleteBtn.textContent = 'Delete';
     deleteBtn.addEventListener('click', () => onDelete(task.id));
 
-    actions.append(toggleBtn, editBtn, deleteBtn);
-    item.append(title, description, status, actions);
+    actions.append(buildInlineCategorySelect(task), toggleBtn, editBtn, deleteBtn);
+    item.append(title, description, meta, actions);
     taskList.appendChild(item);
+  }
+}
+
+// Reads the filter bar and returns { categoryId, completed } for getTasks().
+function currentFilters() {
+  return { categoryId: filterCategory.value, completed: filterStatus.value };
+}
+
+async function loadCategories() {
+  try {
+    categories = await getCategories();
+    renderCategories();
+  } catch (error) {
+    showStatus(`Could not load categories. ${error.message}`, true);
   }
 }
 
 async function loadTasks() {
   try {
-    const tasks = await getAllTasks();
+    const tasks = await getTasks(currentFilters());
     renderTasks(tasks);
   } catch (error) {
     showStatus(`Could not load tasks. ${error.message}`, true);
   }
 }
 
-// ---------- form / event handlers ----------
+// ---------- category form ----------
+
+categoryForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const name = categoryNameInput.value.trim();
+  if (!name) {
+    showStatus('Category name is required.', true);
+    return;
+  }
+  categorySubmit.disabled = true;
+  try {
+    await createCategory(name);
+    categoryForm.reset();
+    showStatus(`Category "${name}" added.`);
+    await loadCategories();
+  } catch (error) {
+    showStatus(`Could not add category. ${error.message}`, true);
+  } finally {
+    categorySubmit.disabled = false;
+  }
+});
+
+// ---------- task form / event handlers ----------
 
 function resetForm() {
   editingId = null;
@@ -164,19 +321,29 @@ form.addEventListener('submit', async (event) => {
   event.preventDefault();
   const title = titleInput.value.trim();
   const description = descriptionInput.value.trim();
+  const categoryId = taskCategorySelect.value;
   if (!title) {
     showStatus('Title is required.', true);
     return;
   }
+  if (!categoryId) {
+    showStatus('Please choose a category.', true);
+    return;
+  }
+
+  const fields = {
+    title,
+    description: description || null,
+    category_id: Number(categoryId),
+  };
 
   submitButton.disabled = true;
   try {
     if (editingId === null) {
-      await createTask({ title, description, completed: false });
+      await createTask({ ...fields, completed: false });
       showStatus('Task added.');
     } else {
-      const current = await getTaskById(editingId);
-      await saveTask({ id: current.id, title, description, completed: current.completed });
+      await updateTask(editingId, fields);
       showStatus('Task updated.');
     }
     resetForm();
@@ -199,6 +366,7 @@ async function onEdit(id) {
     editingId = task.id;
     titleInput.value = task.title;
     descriptionInput.value = task.description || '';
+    taskCategorySelect.value = task.category_id === null ? '' : String(task.category_id);
     submitButton.textContent = 'Save changes';
     formHeading.textContent = `Edit task #${task.id}`;
     cancelButton.hidden = false;
@@ -210,11 +378,23 @@ async function onEdit(id) {
 
 async function onToggle(task) {
   try {
-    await patchTask(task.id, { completed: !task.completed });
+    await updateTask(task.id, { completed: !task.completed });
     showStatus(task.completed ? 'Task marked as incomplete.' : 'Task marked as completed.');
     await loadTasks();
   } catch (error) {
     showStatus(`Could not change task status. ${error.message}`, true);
+  }
+}
+
+async function onChangeCategory(task, newCategoryId) {
+  try {
+    const categoryId = newCategoryId === '' ? null : Number(newCategoryId);
+    await updateTask(task.id, { category_id: categoryId });
+    showStatus(`Category of "${task.title}" changed.`);
+    await loadTasks();
+  } catch (error) {
+    showStatus(`Could not change category. ${error.message}`, true);
+    await loadTasks(); // re-render so the <select> shows the real value again
   }
 }
 
@@ -229,20 +409,39 @@ async function onDelete(id) {
   }
 }
 
+// Filters: every change sends a new GET request with the filter parameters.
+filterCategory.addEventListener('change', loadTasks);
+filterStatus.addEventListener('change', loadTasks);
+filterReset.addEventListener('click', () => {
+  filterCategory.value = '';
+  filterStatus.value = '';
+  loadTasks();
+});
+
 // ---------- start ----------
+
+function hasPlaceholders(cfg) {
+  return cfg.supabaseUrl.includes('YOUR-PROJECT-REF') ||
+    cfg.supabasePublishableKey.includes('REPLACE_ME');
+}
 
 async function init() {
   try {
     const response = await fetch('config.json', { cache: 'no-store' });
     if (!response.ok) throw new Error(`config.json returned ${response.status}`);
     config = await response.json();
-    if (!config.supabaseUrl || !config.supabasePublishableKey || !config.tableName) {
-      throw new Error('config.json is missing required fields');
+    if (!config.supabaseUrl || !config.supabasePublishableKey) {
+      throw new Error('config.json must contain supabaseUrl and supabasePublishableKey');
+    }
+    if (hasPlaceholders(config)) {
+      throw new Error('config.json still contains placeholder values. ' +
+        'Put your Supabase project URL and publishable key into config.json.');
     }
   } catch (error) {
     showStatus(`Could not load configuration. ${error.message}`, true);
     return;
   }
+  await loadCategories(); // categories first, so the <select>s are filled
   await loadTasks();
 }
 
