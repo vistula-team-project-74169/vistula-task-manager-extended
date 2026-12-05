@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Task Statistics</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin: 16px 0; }
+    .stat { background: #fff; border: 1px solid #d9dee5; border-radius: 6px; padding: 12px 16px; }
+    .stat .label { font-size: 0.85rem; color: #5f6b7a; }
+    .stat .value { font-size: 1.8rem; font-weight: 700; color: #1f2933; }
+    table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid #d9dee5; }
+    th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid #d9dee5; }
+    td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    main { max-width: 760px; margin: 0 auto; padding: 32px 16px; }
+    #refresh-statistics { padding: 8px 14px; font: inherit; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Task Statistics</h1>
+      <p>Implemented by student ID: <strong id="contributor-student-id">73599</strong></p>
+    </header>
+
+    <button id="refresh-statistics" type="button">Refresh Statistics</button>
+    <p id="status-message" role="status"></p>
+
+    <section class="stats">
+      <div class="stat"><div class="label">Total tasks</div><div class="value" id="total-tasks">–</div></div>
+      <div class="stat"><div class="label">Completed</div><div class="value" id="completed-tasks">–</div></div>
+      <div class="stat"><div class="label">Incomplete</div><div class="value" id="incomplete-tasks">–</div></div>
+      <div class="stat"><div class="label">% completed</div><div class="value" id="completed-percentage">–</div></div>
+    </section>
+
+    <h2>Tasks per category</h2>
+    <table>
+      <thead><tr><th>Category</th><th style="text-align:right">Tasks</th></tr></thead>
+      <tbody id="category-stats"></tbody>
+    </table>
+
+    <p><a href="index.html">Back to Task Manager</a></p>
+  </main>
+
+  <script>
+    // All numbers are calculated in the browser from live data fetched from the Supabase REST API.
+    // Nothing is hardcoded: click "Refresh Statistics" to fetch the latest data again.
+    let BASE = "";
+    let HEADERS = {};
+
+    async function get(path) {
+      const res = await fetch(BASE + path, { headers: HEADERS });
+      if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
+      return res.json();
+    }
+
+    async function loadStatistics() {
+      const status = document.getElementById("status-message");
+      status.textContent = "Loading…";
+      status.className = "";
+      try {
+        // GET /tasks?select=id,completed,category_id   and   GET /categories?select=*
+        const [tasks, categories] = await Promise.all([
+          get("/tasks?select=id,completed,category_id"),
+          get("/categories?select=*&order=name.asc"),
+        ]);
+
+        const total = tasks.length;
+        const completed = tasks.filter((t) => t.completed).length;
+        const incomplete = total - completed;
+        const percentage = total === 0 ? 0 : Math.round((completed / total) * 1000) / 10; // 1 decimal place
+
+        document.getElementById("total-tasks").textContent = total;
+        document.getElementById("completed-tasks").textContent = completed;
+        document.getElementById("incomplete-tasks").textContent = incomplete;
+        document.getElementById("completed-percentage").textContent = percentage + "%";
+
+        // Count tasks per category_id, then show every category (also those with 0 tasks)
+        const counts = {};
+        for (const t of tasks) counts[t.category_id] = (counts[t.category_id] || 0) + 1;
+
+        const tbody = document.getElementById("category-stats");
+        tbody.innerHTML = "";
+        for (const c of categories) {
+          const row = tbody.insertRow();
+          row.insertCell().textContent = c.name;
+          const cell = row.insertCell();
+          cell.className = "num";
+          cell.textContent = counts[c.id] || 0;
+        }
+        // In this database category_id may be empty (null), so those tasks get their own row
+        if (counts[null]) {
+          const row = tbody.insertRow();
+          row.insertCell().textContent = "No category";
+          const cell = row.insertCell();
+          cell.className = "num";
+          cell.textContent = counts[null];
+        }
+
+        status.textContent = "Updated at " + new Date().toLocaleTimeString();
+      } catch (e) {
+        status.textContent = "Could not load statistics. " + e.message;
+        status.className = "error";
+      }
+    }
+
+    document.getElementById("refresh-statistics").addEventListener("click", loadStatistics);
+
+    (async function init() {
+      try {
+        const cfg = await (await fetch("config.json")).json();
+        BASE = `${cfg.supabaseUrl}/rest/v1`;
+        HEADERS = { apikey: cfg.supabasePublishableKey, Authorization: `Bearer ${cfg.supabasePublishableKey}` };
+        await loadStatistics();
+      } catch (e) {
+        document.getElementById("status-message").textContent = "Could not load configuration. " + e.message;
+      }
+    })();
+  </script>
+</body>
+</html>
