@@ -6,7 +6,7 @@ The code started as a copy of my Practical Assignment 1 repository ([vistula-tas
 
 - **Student ID:** 74169
 - **GitHub account:** [vistula-team-project-74169](https://github.com/vistula-team-project-74169)
-- **Partner:** student 73997 ([Grojob73997](https://github.com/Grojob73997))
+- **Partner:** student TODO (partner's student ID)
 
 ## Links
 
@@ -14,7 +14,7 @@ The code started as a copy of my Practical Assignment 1 repository ([vistula-tas
 |---|---|
 | Live application | https://vistula-team-project-74169.github.io/vistula-task-manager-extended/ |
 | Application info (JSON) | https://vistula-team-project-74169.github.io/vistula-task-manager-extended/info.json |
-| Statistics page (by partner 73997) | https://vistula-team-project-74169.github.io/vistula-task-manager-extended/statistics.html |
+| Statistics page (added by my partner) | https://vistula-team-project-74169.github.io/vistula-task-manager-extended/statistics.html |
 | Repository | https://github.com/vistula-team-project-74169/vistula-task-manager-extended |
 
 ## Features
@@ -153,12 +153,11 @@ curl -X PATCH "https://YOUR-PROJECT-REF.supabase.co/rest/v1/tasks?id=eq.1" \
 | `config.json` | Public Supabase configuration (`supabaseUrl`, `supabasePublishableKey`) |
 | `info.json` | Application information (`studentId`, `applicationName`, `version`) |
 | `database.sql` | Tables, foreign key, RLS policies, seed data, example queries |
-| `statistics.html` | Statistics page, added by partner 73997 through a Pull Request |
-| `contribution.html` / `contribution.json` | Contributor page from Assignment 1 |
+| `statistics.html` | Statistics page, added by my partner through a Pull Request |
 
 ## Pull Requests
 
 | Direction | Pull Request |
 |---|---|
-| Partner 73997's `statistics.html` PR merged into **this** repository | TODO: https://github.com/vistula-team-project-74169/vistula-task-manager-extended/pull/1 (to be confirmed) |
-| **My** (74169) `statistics.html` PR into the partner's repository | TODO: https://github.com/Grojob73997/vistula-task-manager-extended/pull/… |
+| Partner's `statistics.html` PR merged into **this** repository | TODO |
+| **My** (74169) `statistics.html` PR into the partner's repository | TODO |
